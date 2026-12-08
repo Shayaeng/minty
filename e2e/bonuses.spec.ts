@@ -11,6 +11,7 @@ test('bonus offers share one account, keep obligations independent, and persist 
   await page.locator('#people').getByRole('button',{name:ownerName,exact:true}).click();
   const card=page.locator('.account-card').filter({has:page.getByRole('heading',{name,exact:true})});
   await expect(card).toContainText('Opening bonus: Unknown');
+  await card.locator(':scope > summary').click();
   await card.getByRole('button',{name:'Opening & bonus details',exact:true}).click();
   const editor=page.locator('#bonusEditor'),accountForm=page.locator('#bonusAccountForm'),offerForm=page.locator('#bonusOfferForm');
   await expect(editor).toBeVisible();
@@ -121,11 +122,13 @@ test('bonus offers share one account, keep obligations independent, and persist 
   await expect(page.locator('#bonusList .bonus-row')).toHaveCount(2);
   await expect(page.locator('#bonusList')).not.toContainText('safe to close');
   await page.getByRole('button',{name:'Inventory',exact:true}).click();
+  await page.locator('[data-collapse-key="archive"] > summary').click();
   await expect(card).toContainText('Closed');
   const saved=await(await request.get('/accounts?view=all')).json();
   expect(saved).toHaveLength(beforeAccounts.length+1);expect(saved.find((a:any)=>a.id===account.id).balance_current).toBe(500);
   expect((await(await request.get('/items')).json())).toEqual([]);
   // A received bonus with an unknown date must not invent the latest-payment holding trigger.
+  await card.locator(':scope > summary').click();
   await card.getByRole('button',{name:'Opening & bonus details',exact:true}).click();
   await offerForm.locator('[name=use_override]').uncheck();
   await offerForm.getByRole('button',{name:'Save offer',exact:true}).click();

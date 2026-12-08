@@ -77,13 +77,14 @@ export async function saveLifecycle(env: Env, request: Request, id: number): Pro
     const b = { ...old, ...await body(request) };
     const status = choice(b, 'account_status', ['open', 'closed'], 'open');
     const opened = date(b, 'opened_date', true), closed = status === 'closed' ? date(b, 'closed_date', true) : null;
+    const lastChecked = date(b, 'inventory_last_checked_date', true), nextReview = date(b, 'inventory_next_review_date');
     if (opened && closed && closed < opened)
         throw unprocessable('Closed date cannot precede the opened date');
-    await env.DB.prepare(`INSERT INTO account_lifecycle (account_id,opened_date,bonus_answer,account_status,closed_date,monthly_fee_cents,fee_currency,fee_waiver)
-    VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET opened_date=excluded.opened_date,bonus_answer=excluded.bonus_answer,
+    await env.DB.prepare(`INSERT INTO account_lifecycle (account_id,opened_date,bonus_answer,account_status,closed_date,monthly_fee_cents,fee_currency,fee_waiver,inventory_last_checked_date,inventory_next_review_date)
+    VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET opened_date=excluded.opened_date,bonus_answer=excluded.bonus_answer,
     account_status=excluded.account_status,closed_date=excluded.closed_date,monthly_fee_cents=excluded.monthly_fee_cents,fee_currency=excluded.fee_currency,
-    fee_waiver=excluded.fee_waiver,updated_at=${NOW}`)
-        .bind(id, opened, choice(b, 'bonus_answer', ['yes', 'no', 'unknown'], 'unknown'), status, closed, cents(b, 'monthly_fee_cents'), currency(b, 'fee_currency', String(a.currency || 'USD')), text(b, 'fee_waiver')).run();
+    fee_waiver=excluded.fee_waiver,inventory_last_checked_date=excluded.inventory_last_checked_date,inventory_next_review_date=excluded.inventory_next_review_date,updated_at=${NOW}`)
+        .bind(id, opened, choice(b, 'bonus_answer', ['yes', 'no', 'unknown'], 'unknown'), status, closed, cents(b, 'monthly_fee_cents'), currency(b, 'fee_currency', String(a.currency || 'USD')), text(b, 'fee_waiver'), lastChecked, nextReview).run();
     return json({ account_id: id });
 }
 export async function saveOffer(env: Env, request: Request, id?: number): Promise<Response> {
@@ -178,10 +179,10 @@ export async function list(env: Env, config: Config, url: URL): Promise<Response
     if (!validDate(today))
         throw unprocessable('today must be a real YYYY-MM-DD date');
     const [accounts, offers, requirements, payments] = await env.DB.batch([
-        env.DB.prepare(`SELECT a.id AS account_id,${ACCOUNT_NAME('a')} AS name,a.owner,a.holder_ids,a.holder_name,
+        env.DB.prepare(`SELECT a.id AS account_id,${ACCOUNT_NAME('a')} AS name,a.owner,a.holder_ids,a.holder_name,a.inventory_only,
       coalesce(a.institution_manual,i.institution_name) AS institution_name,a.currency AS account_currency,
       l.opened_date,coalesce(l.bonus_answer,'unknown') AS bonus_answer,coalesce(l.account_status,'open') AS account_status,
-      l.closed_date,l.monthly_fee_cents,coalesce(l.fee_currency,a.currency,'USD') AS fee_currency,l.fee_waiver
+      l.closed_date,l.inventory_last_checked_date,l.inventory_next_review_date,l.monthly_fee_cents,coalesce(l.fee_currency,a.currency,'USD') AS fee_currency,l.fee_waiver
       FROM accounts a JOIN items i ON i.id=a.item_id LEFT JOIN account_lifecycle l ON l.account_id=a.id ORDER BY a.owner,a.id`),
         env.DB.prepare('SELECT * FROM account_bonus_offers ORDER BY id'),
         env.DB.prepare('SELECT * FROM account_bonus_requirements ORDER BY id'),

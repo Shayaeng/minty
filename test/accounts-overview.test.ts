@@ -1,6 +1,8 @@
 import { beforeEach, expect, it } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { call, getJson, loadFixture } from './helpers';
+import * as Inventory from '../public/account-inventory.js';
+import { accountGrouping } from '../public/account-types.js';
 
 beforeEach(loadFixture);
 
@@ -26,7 +28,8 @@ it('renders manual-only balances, counts overlapping relationships once and filt
   const fetch = (path:string) => call(path,{envOverrides});
   let source=await (await call('/accounts-overview.js')).text();
   source=source.replace('(function () {','return (function () {').replace('  Promise.all(', '  return Promise.all(');
-  await new Function('document','fetch',source)(document,fetch);
+  source=source.replace(/^import .*;\r?\n/gm,'');
+  await new Function('document','fetch','Inventory','accountGrouping',source)(document,fetch,Inventory,accountGrouping);
   expect(nodes.get('totals').innerHTML).toContain('$100.00');
   expect(nodes.get('totals').innerHTML).toContain('$25.00');
   expect(nodes.get('totals').innerHTML).toContain('$75.00');
@@ -48,7 +51,8 @@ it('keeps currencies separate and applies exclusions to summary balances and cou
   const document={getElementById(id:string){if(!nodes.has(id))nodes.set(id,{innerHTML:'',textContent:''});return nodes.get(id);}};
   let source=await (await call('/accounts-overview.js')).text();
   source=source.replace('(function () {','return (function () {').replace('  Promise.all(','  return Promise.all(');
-  await new Function('document','fetch',source)(document,(path:string)=>call(path));
+  source=source.replace(/^import .*;\r?\n/gm,'');
+  await new Function('document','fetch','Inventory','accountGrouping',source)(document,(path:string)=>call(path),Inventory,accountGrouping);
   const totals=nodes.get('totals').innerHTML;
   expect(totals).toContain('USD'); expect(totals).toContain('CAD');
   expect(totals).toContain('$500.00'); expect(totals).toContain('$900.00');

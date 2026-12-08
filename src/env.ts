@@ -25,6 +25,12 @@ export interface Env {
 
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
+  /** Separate machine Access application audience, never the human website AUD. */
+  INTEGRATION_ACCESS_AUD?: string;
+  /** Dedicated HTTPS integration origin and the existing Access-protected website origin. */
+  INTEGRATION_ORIGIN?: string;
+  MINTY_WEBSITE_ORIGIN?: string;
+  OAUTH_KV?: KVNamespace;
   ALLOWED_LOGINS?: string;
   /** Local development only (.dev.vars). Skips Access, and only for localhost requests. */
   MINTY_DEV_NO_AUTH?: string;

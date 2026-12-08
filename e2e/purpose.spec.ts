@@ -75,6 +75,7 @@ test('Personal and Churning remain separate through classification, real navigat
     await expect(page.locator('#accountList')).toContainText('Purpose inventory E2E');
     await expect(page.locator('#accountList')).toContainText('Inventory only');
     const card=page.locator('.account-card').filter({has:page.getByRole('heading',{name:'Citi bonus E2E',exact:true})});
+    await card.locator(':scope > summary').click();
     page.once('dialog',dialog=>{expect(dialog.message()).toContain('entire transaction, balance and bonus history');dialog.accept();});
     await card.getByRole('button',{name:'Move to Personal',exact:true}).click();
     await expect(page.locator('#purposeNotice')).toContainText('Account moved to Personal');

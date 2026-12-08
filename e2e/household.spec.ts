@@ -66,6 +66,7 @@ test('people and all manual account types work without Plaid, survive refresh an
   await page.getByRole('button', { name: 'Show all accounts' }).click();
   const education = page.locator('.account-card').filter({ has: page.getByRole('heading', { name: `529 ${suffix}`, exact: true }) });
   await expect(education).toContainText('2025-01-15');
+  await education.locator(':scope > summary').click();
   await education.getByRole('link', { name: /Edit balance/ }).click();
   await expect(page.locator('#beneficiary_id')).toHaveValue(child.id);
   await page.locator('#balance').fill('150');

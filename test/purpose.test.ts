@@ -103,7 +103,7 @@ it('separates standalone bills, points, settings and card-linked records, and bl
 });
 it('requires every database table to have an explicit shared, source or purpose-cache policy',async()=>{
   const tables=(await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all<{name:string}>()).results;
-  const shared=['app_state','household_people','sync_pages','link_sessions','d1_migrations'];
+  const shared=['app_state','household_people','sync_pages','link_sessions','d1_migrations','integrations','integration_activity','integration_rate_limits'];
   const known=new Set([...Object.keys(PURPOSE_TABLES),...PURPOSE_CACHES,...shared,...[...PURPOSE_CACHES,'app_state'].flatMap(t=>['churning_'+t,'legacy_purpose_'+t])]);
   expect(tables.map(t=>t.name).filter(t=>!t.startsWith('sqlite_')&&!t.startsWith('_cf_')&&!known.has(t))).toEqual([]);
 });

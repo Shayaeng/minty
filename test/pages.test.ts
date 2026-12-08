@@ -516,7 +516,7 @@ describe("security headers (docs/security-plan.md, step 4)", () => {
   it("the headers file isn't served, and every moved script is in the service worker's shell", async () => {
     expect((await raw("/_headers")).status).toBe(404);
     const sw = await (await raw("/sw.js")).text();
-    expect(sw).toContain('const CACHE = "minty-v11";');                          // installed apps refresh the purpose-aware shell
+    expect(sw).toContain('const CACHE = "minty-v12";');                          // installed apps refresh the compact accounts shell
     for (const src of MOVED_SCRIPTS) expect(sw, src).toContain(`"${src}"`);
   });
 });
