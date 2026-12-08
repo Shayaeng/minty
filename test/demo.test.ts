@@ -28,9 +28,15 @@ describe("demo data", () => {
     expect(data.users).toBe("alex:Alex,sam:Sam,kate:Kate,adam:Adam,andy:Andy,maurice:Maurice");
   });
 
-  it("stays small (at most 500 transactions), so the demo starts fast", () => {
-    expect(data.transactions.length).toBeGreaterThan(400);
-    expect(data.transactions.length).toBeLessThanOrEqual(500);
+  it("keeps calendar-dependent demo history below 600 transactions throughout the year", () => {
+    // Card-credit history grows through December; 500 was an accidental early-year assumption.
+    // Preserve the sample records and check the full calendar instead of dropping demo data.
+    for(const month of Array.from({length:12},(_,m)=>m)){
+      const sample=generate(new Date(Date.UTC(new Date().getUTCFullYear(),month+1,0)));
+      expect(sample.transactions.length).toBeGreaterThan(300);
+      expect(sample.transactions.length).toBeLessThanOrEqual(600);
+    }
+    expect(data.transactions.length).toBeLessThanOrEqual(600);
   });
 
   it("gives Kate, Adam, Andy and Maurice one transaction each", () => {

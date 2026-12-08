@@ -81,8 +81,25 @@ export async function checkAccess(request: Request, env: Env, getKey?: JWTVerify
     return refuse(rejection(e));
   }
   const email = typeof payload.email === "string" ? payload.email.toLowerCase() : "";
+  if (typeof payload.common_name === 'string') return refuse("forbidden: machine identities cannot use the website.");
   if (!email) return refuse("forbidden: this sign-in has no email (service tokens can't use Minty).");
   const allowed = new Set((env.ALLOWED_LOGINS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
   if (allowed.size && !allowed.has(email)) return refuse(`forbidden: ${email} is not in ALLOWED_LOGINS.`);
   return { ok: true, email };
+}
+
+/** Service credentials are accepted only by the integration router, against its own AUD.
+ * Cloudflare documents common_name as the service Client ID and sub as the empty string.
+ * Never authenticate from caller-supplied CF-Access-Client-Id/Secret headers at the origin. */
+export async function checkServiceAccess(request: Request, env: Env): Promise<string | null> {
+  const issuer = teamIssuer(env.ACCESS_TEAM_DOMAIN), audience = env.INTEGRATION_ACCESS_AUD?.trim();
+  const token = request.headers.get('cf-access-jwt-assertion');
+  if (!issuer || !audience || audience === env.ACCESS_AUD?.trim() || !token) return null;
+  try {
+    let keys = jwksByTeam.get(issuer);
+    if (!keys) { keys = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`)); jwksByTeam.set(issuer, keys); }
+    const {payload} = await jwtVerify(token, keys, {issuer, audience, algorithms:['RS256'], requiredClaims:['exp','iat','sub','type','common_name']});
+    if (payload.type !== 'app' || payload.sub !== '' || payload.email !== undefined || typeof payload.common_name !== 'string' || !/^[a-zA-Z0-9-]+\.access$/.test(payload.common_name)) return null;
+    return payload.common_name;
+  } catch { return null; }
 }

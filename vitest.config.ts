@@ -10,6 +10,7 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
+          kvNamespaces:['OAUTH_KV'],
           bindings: {
             TEST_MIGRATIONS: migrations,
             ACCESS_TEAM_DOMAIN: "minty-test.cloudflareaccess.com",

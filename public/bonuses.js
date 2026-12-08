@@ -189,6 +189,7 @@ accountForm.onsubmit = e => {
             b[name] = field(accountForm, name).value || null;
         b.monthly_fee_cents = amount(field(accountForm, 'monthly_fee').value);
         await api(`/accounts/${currentAccountId}/lifecycle`, b);
+        document.dispatchEvent(new CustomEvent('minty:account-lifecycle', { detail: { account_id: currentAccountId, account_status: b.account_status, closed_date: b.closed_date } }));
         await refresh();
         offerOptions();
         $('bonusOfferSelect').value = currentOfferId || '';

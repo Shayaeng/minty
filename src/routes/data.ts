@@ -65,7 +65,9 @@ export async function accounts(env: Env, url: URL): Promise<Response> {
   const select = `SELECT id, owner, item_id, purpose, inventory_only, is_manual, detailed_type, institution_manual, balance_as_of, notes, login_url, holder_ids, beneficiary_id, responsible_adult_id, holder_name, beneficiary_name, responsible_adult_name, (SELECT institution_name FROM items WHERE items.id=accounts.item_id) AS institution_name, plaid_account_id, ${ACCOUNT_NAME("accounts")} AS name, name AS plaid_name, display_name, mask, type, subtype,
                          balance_current_cents / 100.0 AS balance_current,
                          balance_available_cents / 100.0 AS balance_available,
-                         currency, updated_at, ${LEFT_OUT("accounts")} AS excluded, ${IN_RETIREMENT("accounts")} AS in_retirement
+                         currency, updated_at, coalesce((SELECT account_status FROM account_lifecycle WHERE account_id=accounts.id),'open') AS account_status,
+                         (SELECT closed_date FROM account_lifecycle WHERE account_id=accounts.id) AS closed_date,
+                         ${LEFT_OUT("accounts")} AS excluded, ${IN_RETIREMENT("accounts")} AS in_retirement
                   FROM accounts`;
   const stmt = owner
     ? env.DB.prepare(`${select} WHERE owner = ? AND ${island} ORDER BY name`).bind(owner)

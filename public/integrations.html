@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Integrations · Minty</title>
+<link rel="stylesheet" href="/purpose.css"><script src="/purpose.js"></script><script src="/theme.js"></script><link rel="stylesheet" href="/accounts.css"><link rel="stylesheet" href="/household.css"><link rel="stylesheet" href="/integrations.css"></head>
+<body><main class="household-page"><a href="/connections-setup">Back to Connections &amp; setup</a><h1>Integrations</h1>
+<p>Read-only access for AI services and scripts. Data you permit an AI agent to read is shared with that AI service. Minty never gives integrations Cloudflare administrator credentials or Plaid secrets.</p>
+<p>Cloudflare controls website sign-in and dedicated service credentials. Minty controls which purposes, accounts and data each integration can read. Disabling here blocks new requests immediately. Also revoke service credentials in Cloudflare when disconnecting.</p>
+<details><summary>Cloudflare setup checklist</summary><ol><li>Keep the existing website Access application and human policy.</li><li>Add a dedicated integration hostname. Protect <code>/api/v1/*</code> with a separate Service Auth application that includes only a dedicated service token.</li><li>Allow OAuth/MCP protocol access only on <code>/mcp</code>, <code>/oauth/*</code>, and OAuth metadata paths. These routes enforce OAuth themselves; other paths stay blocked.</li><li>Configure <code>INTEGRATION_ORIGIN</code>, <code>MINTY_WEBSITE_ORIGIN</code>, <code>INTEGRATION_ACCESS_AUD</code>, and the <code>OAUTH_KV</code> binding. See <code>docs/integrations.md</code> for exact steps.</li></ol><p id="integrationConfig"></p></details>
+<h2>Approved integrations</h2><div id="integrationList"></div><h2 id="editorTitle">New integration</h2>
+<form id="integrationForm"><input type="hidden" id="integrationId"><label>Name<input id="integrationName" required maxlength="100"></label>
+<label>Authentication<select id="authType"><option value="oauth">OAuth for ChatGPT / MCP</option><option value="service">Cloudflare Access service token</option></select></label>
+<label id="serviceWrap">Dedicated service Client ID<input id="serviceClient" placeholder="… .access"><small>Client ID only. Never paste the Client Secret or an administrator API token.</small></label>
+<label><input id="integrationEnabled" type="checkbox" checked> Enabled</label>
+<fieldset><legend>Allowed purposes (both requires checking both)</legend><label><input type="checkbox" name="purpose" value="personal" checked> Personal</label><label><input type="checkbox" name="purpose" value="churning"> Churning</label></fieldset>
+<label><input id="allIntegrationAccounts" type="checkbox"> All accounts within the allowed purposes, including future classified accounts</label>
+<label>Individual accounts<select id="integrationAccounts" multiple size="8"></select><small>Use Ctrl/Command to select multiple accounts. Only accounts within allowed purposes are available.</small></label>
+<fieldset><legend>Allowed read-only data</legend><div id="integrationScopes"></div></fieldset>
+<label>Optional expiration (UTC)<input id="integrationExpires" type="datetime-local"></label><p>Permission changes invalidate existing OAuth grants. Moving an account out of an allowed purpose removes integration access automatically.</p>
+<button class="pill" type="submit">Save integration</button><button class="pill" type="button" id="newIntegration">New integration</button><p id="integrationStatus" role="status"></p></form>
+<h2>Recent activity</h2><p>Up to 100 recent entries shown; retained activity is capped at 1,000 records and 30 days. No tokens or financial descriptions are logged.</p><div class="integration-log" id="integrationActivity"></div>
+</main><script src="/integrations.js"></script></body></html>

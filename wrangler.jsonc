@@ -48,6 +48,8 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/healthz",
+      "/integrations", "/integrations.html", "/integrations/authorize", "/integration-settings", "/integration-settings/*",
+      "/api/v1", "/api/v1/*", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/oauth-*",
       "/people", "/people/*", "/account-types",
       "/status",
       "/users",

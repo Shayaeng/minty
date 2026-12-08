@@ -47,7 +47,7 @@ const result = await build({
   bundle: true, minify: true, format: "iife", target: "es2022", platform: "browser", legalComments: "none",
   outfile: join(out, "demo.js"), metafile: true,
   // Access checks run with MINTY_DEV_NO_AUTH on a localhost request, so the JWT library is never used.
-  alias: { jose: join(root, "demo/jose-stub.js") },
+  alias: { jose: join(root, "demo/jose-stub.js"), 'cloudflare:workers': join(root, 'demo/cloudflare-stub.js') },
   define: { __MIGRATIONS__: JSON.stringify(migrations), __API_PATHS__: JSON.stringify(apiPaths), __SQLJS__: JSON.stringify(SQLJS) },
   logLevel: "warning",
 });

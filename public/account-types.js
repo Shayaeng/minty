@@ -35,3 +35,26 @@ export function accountType(account) {
     const aliases = { 'utma': 'ugma', '401a': '401k', 'sarsep': 'sep ira', 'profit sharing plan': 'pension', 'keogh': 'pension' };
     return ACCOUNT_TYPES.find(t => t.subtype && t.subtype === (aliases[subtype] || subtype)) || ACCOUNT_TYPES.find(t => t.id === ({ investment: 'other_investment', credit: 'credit_card', loan: 'other_loan', depository: 'cash_management', other_liability: 'other_liability' }[account.type] || 'other_asset'));
 }
+
+export const ACCOUNT_SECTIONS = [
+    { id: 'banking', label: 'Banking', groups: [['checking', 'Checking'], ['savings', 'Savings'], ['cash_management', 'Cash management & money market deposits']] },
+    { id: 'taxable', label: 'Taxable investments', groups: [['taxable_brokerage', 'Taxable brokerages'], ['custodial', 'Custodial brokerages']] },
+    { id: 'advantaged', label: 'Retirement & other tax-advantaged accounts', groups: [['retirement', 'Retirement'], ['529', 'Education — 529s'], ['530a', 'Trump Accounts (530A)'], ['hsa', 'Health savings — HSAs']] },
+    { id: 'credit', label: 'Credit cards & loans', groups: [['credit_card', 'Credit cards'], ['mortgage', 'Mortgages'], ['other_loan', 'Other loans']] },
+    { id: 'other', label: 'Other / unclassified', groups: [['other', 'Other / unclassified']] },
+];
+
+// Group only recognized catalog types. Broad legacy types or nicknames never imply a
+// deposit/investment subtype. Keep this separate from legacy form default suggestions.
+export function accountGrouping(account) {
+    const explicit = ACCOUNT_TYPES.find(t => t.id === account.detailed_type);
+    const subtype = (account.subtype || '').toLowerCase();
+    const aliases = { utma: 'ugma', '401a': '401k', sarsep: 'sep ira', 'profit sharing plan': 'pension', keogh: 'pension', 'cash management': 'money market' };
+    const known = explicit || ACCOUNT_TYPES.find(t => t.subtype && (t.base === account.type || account.type === 'depository' && t.id === 'hsa') && t.subtype === (aliases[subtype] || subtype));
+    const type = known || (account.type === 'credit' ? ACCOUNT_TYPES.find(t => t.id === 'credit_card')
+        : account.type === 'loan' ? ACCOUNT_TYPES.find(t => t.id === 'other_loan') : null);
+    const group = type?.group === 'retirement' ? 'retirement' : type?.id;
+    const section = ACCOUNT_SECTIONS.find(s => s.groups.some(([id]) => id === group));
+    return { section: section?.id || 'other', subgroup: section ? group : 'other',
+        label: type?.label || [account.type, account.subtype].filter(Boolean).join(' / ') || 'Unclassified' };
+}

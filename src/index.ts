@@ -1,4 +1,5 @@
 import { purposeEnv, requestPurpose, PURPOSES } from './purpose';
+import {integrationPath} from './integrations/paths';
 import * as purposeSetup from './routes/purpose-setup';
 import * as accountBonuses from './routes/account-bonuses';
 import { householdConfig, listPeople, savePerson, reorderPeople } from './people';
@@ -127,6 +128,11 @@ const ROUTES: Array<[method: string, path: RegExp, handler: Handler]> = [
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if((env.INTEGRATION_ORIGIN&&url.origin===env.INTEGRATION_ORIGIN)||integrationPath(url.pathname))return (await import('./integrations/router')).integrationRouter(request,env,ctx);
+    if(url.pathname==='/integrations/authorize'){
+      try{return await (await import('./integrations/oauth')).consent(request,env);}catch(e){return json({detail:e instanceof HttpError?e.detail:'Authorization unavailable.'},e instanceof HttpError?e.status:400);}
+    }
+    if(['/integrations','/integrations.html','/integration-settings'].includes(url.pathname)||url.pathname.startsWith('/integration-settings/'))return (await import('./integrations/admin')).admin(request,env);
     if (url.pathname === "/healthz") return json({ ok: true });
 
     // Not an API route: a static file (or its 404). Those are the pages in public/
@@ -240,6 +246,7 @@ export default {
       if (Object.keys(checked).length) console.log("connection check", JSON.stringify(checked));   // item id -> Plaid code or null
       // The cron reads what it needs whatever the day's read budget says; it only tidies the counters.
       await pruneReadCounts(env.DB).catch((e) => console.error("pruning read counts failed:", e instanceof Error ? e.message : e));
+      await (await import('./integrations/maintenance')).pruneIntegrationState(env).catch(()=>console.error('Integration retention cleanup failed.'));
       await link.pruneLinkSessions(env.DB).catch((e) => console.error("pruning Link sessions failed:", e instanceof Error ? e.message : e));
       // While TOKEN_ENC_KEY is being changed: tokens still on the old key, saved under the new one
       // (banks that synced above already were). Reads nothing when TOKEN_ENC_KEY_PREVIOUS isn't set.

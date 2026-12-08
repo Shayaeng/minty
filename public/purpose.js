@@ -6,7 +6,7 @@
   const selected=read();root.dataset.purpose=selected;
   const nativeFetch=window.fetch.bind(window);
   const neutral=new Set(['/healthz','/people','/users','/account-types','/account-setup','/capacity','/sync-request']);
-  const pages=new Set(['/','/account-overview','/manual','/connect','/add-user','/connections-setup','/account-classification']);
+  const pages=new Set(['/','/account-overview','/manual','/connect','/add-user','/connections-setup','/account-classification','/integrations']);
   const api=url=>url.origin===location.origin&&!pages.has(url.pathname)&&!url.pathname.split('/').at(-1).includes('.');
   window.fetch=async(input,init)=>{
     const url=new URL(input instanceof Request?input.url:input,location.href);
@@ -20,7 +20,7 @@
       cache:request.cache,redirect:request.redirect,mode:request.mode,signal:request.signal,
       referrerPolicy:request.referrerPolicy,integrity:request.integrity,keepalive:request.keepalive,
       ...(!['GET','HEAD'].includes(request.method)?{body:await request.blob()}:{})});
-    if(response.ok&&!neutral.has(url.pathname)&&!url.pathname.startsWith('/link/')&&response.headers.get('x-minty-purpose')!==selected)throw Error('Minty could not verify the selected view. Reload after the Worker update finishes.');
+    if(response.ok&&!neutral.has(url.pathname)&&!url.pathname.startsWith('/integration-settings')&&!url.pathname.startsWith('/link/')&&response.headers.get('x-minty-purpose')!==selected)throw Error('Minty could not verify the selected view. Reload after the Worker update finishes.');
     return response;
   };
   function hide(){root.dataset.purposeChanging='true';}
