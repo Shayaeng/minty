@@ -56,7 +56,7 @@ export async function integrationRouter(request:Request,env:Env,ctx:ExecutionCon
     const input:Record<string,unknown>={};
     for(const [key,value] of url.searchParams){
       if(key in input)throw new HttpError(422,'Duplicate filter.');
-      input[key]=['after','limit','account_id','offer_id'].includes(key)?Number(value):value;
+      input[key]=['after','limit','account_id','offer_id'].includes(key)?Number(value):key==='include_closed'&&['true','false'].includes(value)?value==='true':value;
     }
     const header=request.headers.get('x-minty-purpose');
     if(header){if(input.purpose&&input.purpose!==header)throw new HttpError(422,'Purpose filters must match.');input.purpose=header;}

@@ -13,7 +13,7 @@
 <label><input id="allIntegrationAccounts" type="checkbox"> All accounts within the allowed purposes, including future classified accounts</label>
 <label>Individual accounts<select id="integrationAccounts" multiple size="8"></select><small>Use Ctrl/Command to select multiple accounts. Only accounts within allowed purposes are available.</small></label>
 <fieldset><legend>Allowed read-only data</legend><div id="integrationScopes"></div></fieldset>
-<label>Optional expiration (UTC)<input id="integrationExpires" type="datetime-local"></label><p>Permission changes invalidate existing OAuth grants. Moving an account out of an allowed purpose removes integration access automatically.</p>
+<label>Optional expiration (local time)<input id="integrationExpires" type="datetime-local" step="any"><small id="integrationTimeZone"></small></label><p>Permission changes invalidate existing OAuth grants. Moving an account out of an allowed purpose removes integration access automatically.</p>
 <button class="pill" type="submit">Save integration</button><button class="pill" type="button" id="newIntegration">New integration</button><p id="integrationStatus" role="status"></p></form>
 <h2>Recent activity</h2><p>Up to 100 recent entries shown; retained activity is capped at 1,000 records and 30 days. No tokens or financial descriptions are logged.</p><div class="integration-log" id="integrationActivity"></div>
-</main><script src="/integrations.js"></script></body></html>
+</main><script type="module" src="/integrations.js"></script></body></html>

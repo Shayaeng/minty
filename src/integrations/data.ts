@@ -5,6 +5,7 @@ import {purposeView,cacheTable} from '../purpose';
 import {countingDb,budgetRefusal,recordReads} from '../limits';
 import {accountClosure,evaluateOffer} from '../../public/bonus-rules.js';
 import {active,activity,choosePurpose,loadIntegration,requireScope,type Integration} from './policy';
+import {reviewCriteria} from './review';
 
 const date=z.iso.date();
 export const readInput=z.object({
@@ -12,6 +13,7 @@ export const readInput=z.object({
   offer_id:z.number().int().positive().safe().optional(), after:z.number().int().nonnegative().safe().default(0),
   limit:z.number().int().min(1).max(100).default(50), from:date.optional(), to:date.optional(),
   query:z.string().trim().max(48).refine(s=>new TextEncoder().encode(s).length<=48).optional(),
+  include_closed:z.boolean().default(false),
 }).strict().refine(v=>!v.from||!v.to||v.from<=v.to,{message:'from must be on or before to'});
 export type ReadInput=z.infer<typeof readInput>;
 export const OPERATIONS={
@@ -31,7 +33,7 @@ export const operationInputs={
   list_bonus_offers:z.object({...page,...dates,offer_id:f.offer_id}).strict(),
   list_bonus_requirements:z.object({...page,...dates,offer_id:f.offer_id}).strict(),
   list_bonus_payments:z.object({...page,...dates,offer_id:f.offer_id}).strict(),
-  list_accounts_needing_review:z.object({...page,query:f.query}).strict(),
+  list_accounts_needing_review:z.object({...page,query:f.query,include_closed:f.include_closed}).strict(),
 };
 
 /** The only financial query boundary used by API and MCP. Permissions constrain the account
@@ -47,7 +49,8 @@ const accountFields=`a.id,a.name,a.mask,a.owner AS owner_id,a.type,a.subtype,a.d
   CASE WHEN a.is_manual=1 THEN a.balance_as_of ELSE substr(a.updated_at,1,10) END AS balance_as_of,
   a.updated_at,a.is_manual,a.inventory_only,a.holder_name,a.beneficiary_name,a.responsible_adult_name,
   coalesce(a.institution_manual,i.institution_name) AS institution,
-  coalesce(l.account_status,'open') AS account_status,l.opened_date,l.closed_date`;
+  coalesce(l.account_status,'open') AS account_status,l.opened_date,l.closed_date,
+  l.inventory_last_checked_date,l.inventory_next_review_date`;
 
 export async function read(env:Env,identity:Integration,operation:Operation,input:unknown) {
   const integration=await loadIntegration(env,identity.id);
@@ -73,14 +76,18 @@ export async function read(env:Env,identity:Integration,operation:Operation,inpu
     if(q.offer_id && !(await rows('SELECT o.id FROM account_bonus_offers o JOIN authorized a ON a.id=o.account_id WHERE o.id=?',[q.offer_id])).length) throw new HttpError(404,'Record not found.');
     if(operation==='list_accounts'||operation==='get_account'||operation==='list_accounts_needing_review'){
       const scopes=JSON.parse(integration.scopes) as string[];
-      const bonusReview=scopes.includes('bonuses:read')?`EXISTS(SELECT 1 FROM account_bonus_offers o WHERE o.account_id=a.id AND (o.expected_payout_date<date('now') OR EXISTS(SELECT 1 FROM account_bonus_requirements r WHERE r.offer_id=o.id AND r.completed_date IS NULL AND r.deadline<date('now'))))`:'0';
-      const extra=operation==='list_accounts_needing_review'?`AND (a.inventory_only=1 OR a.balance_current_cents IS NULL OR a.balance_as_of<date('now','-90 days') OR l.account_status='closed'
-        OR ${bonusReview})`:'';
+      const criteria=operation==='list_accounts_needing_review'?reviewCriteria(scopes.includes('bonuses:read'),q.include_closed):[];
+      const flags=criteria.length?','+criteria.map(r=>`CASE WHEN ${r.sql} THEN 1 ELSE 0 END AS _review_${r.code}`).join(','):'';
+      const extra=criteria.length?`AND ${q.include_closed?'1':"coalesce(l.account_status,'open')!='closed'"} AND (${criteria.map(r=>`(${r.sql})`).join(' OR ')})`:'';
       const projection=scopes.includes('accounts:read')?accountFields:accountFields.replace('a.balance_current_cents AS balance_cents,a.balance_available_cents AS available_cents','NULL AS balance_cents,NULL AS available_cents');
-      items=await rows(`SELECT ${projection},${Number(scopes.includes('accounts:read'))} AS balances_visible,EXISTS(SELECT 1 FROM ${cacheTable('analytics_exclusions',purpose)} x WHERE (x.kind='account' AND x.value=CAST(a.id AS TEXT)) OR (x.kind='bank' AND x.value=CAST(a.item_id AS TEXT))) AS excluded
+      items=await rows(`SELECT ${projection},${Number(scopes.includes('accounts:read'))} AS balances_visible,EXISTS(SELECT 1 FROM ${cacheTable('analytics_exclusions',purpose)} x WHERE (x.kind='account' AND x.value=CAST(a.id AS TEXT)) OR (x.kind='bank' AND x.value=CAST(a.item_id AS TEXT))) AS excluded ${flags}
         FROM authorized a LEFT JOIN items i ON i.id=a.item_id LEFT JOIN account_lifecycle l ON l.account_id=a.id
         WHERE a.id>? AND (? IS NULL OR a.id=?) ${extra} AND (?='' OR a.name LIKE ? ESCAPE '\\' OR i.institution_name LIKE ? ESCAPE '\\') ORDER BY a.id LIMIT ?`,
         [q.after,q.account_id??null,q.account_id??null,q.query??'',like(q.query),like(q.query),q.limit+1]);
+      if(criteria.length)for(const item of items){
+        item.review_reasons=criteria.filter(r=>item['_review_'+r.code]===1).map(({code,message})=>({code,message}));
+        for(const r of criteria)delete item['_review_'+r.code];
+      }
     }else if(operation==='list_transactions'){
       items=await rows(`SELECT t.id,t.account_id,t.date,t.amount_cents,t.currency,t.name,t.merchant_name,t.category,t.pending
         FROM transactions t JOIN authorized a ON a.id=t.account_id WHERE t.id>? AND (? IS NULL OR a.id=?)

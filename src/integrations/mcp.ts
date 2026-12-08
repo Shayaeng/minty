@@ -40,5 +40,5 @@ const descriptions:Record<Operation,string>={
   list_bonus_offers:'Read authorized opening offers, requirements, payments and per-offer closure rules. Review every offer on an account before closing it. A paid bonus does not mean an account may be closed.',
   list_bonus_requirements:'Read authorized bonus requirements and completion/deadline dates. Date filters apply to requirement deadlines.',
   list_bonus_payments:'Read authorized bonus payments with bounded ID pagination and optional inclusive payment-date filters.',
-  list_accounts_needing_review:'Read accounts needing balance/inventory/lifecycle review or with past bonus deadlines. Indicators only; no notifications are sent.',
+  list_accounts_needing_review:'Read accounts needing review, with explicit review reasons and inventory last-checked/next-review dates. Closed accounts are excluded unless include_closed is true. Manual valuations use balance_as_of; connected valuations use sync time. Paid bonuses and completed requirements are not overdue. Bonus reasons require bonus scope. Indicators only; no notifications are sent.',
 };

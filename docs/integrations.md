@@ -213,6 +213,25 @@ settings page shows the latest 100. Logs do not contain tokens or financial text
 
 ## Verification and limits
 
+Expiration inputs and saved timestamps use the device's local timezone in the
+settings page; the API stores UTC instants. Nonexistent daylight-saving times
+are rejected. Editing an unchanged repeated-hour time preserves its saved instant.
+
+`list_accounts_needing_review` excludes closed accounts by default; only this
+operation accepts `include_closed: true`. Each result has explicit `review_reasons`.
+Manual valuations use `balance_as_of`; connected valuations use the sync timestamp.
+Missing valuations and balances, or valuations older than 90 days, require review.
+Bonus reasons require `bonuses:read`: completed requirements and fully paid or
+explicitly settled bonuses do not trigger overdue reasons. Partial payments can.
+
+Migration `0031_inventory_review_dates.sql` adds optional inventory last-checked
+and next-review dates without changing existing financial records. Set these in
+the human account's Opening & bonus details form. Inventory accounts need review
+when either date is missing or the next-review date is due, rather than because
+they lack a tracked balance. Date-only review and deadline comparisons use the
+server's UTC calendar day. These dates do not enable notifications or integration
+writes; all existing purpose, account and scope restrictions still apply.
+
 Run `npm test`, `npx tsc --noEmit`, and `npm run test:e2e:household`. Tests use local
 D1/KV and locally signed test JWTs, not live service credentials or Plaid. OAuth
 tests exercise discovery, registration, browser-bound consent, S256 PKCE exchange,

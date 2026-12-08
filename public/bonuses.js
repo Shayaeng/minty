@@ -29,6 +29,7 @@ editor.innerHTML = `<div class="editor-heading"><h2 id="bonusEditorTitle">Openin
 <label>Monthly fee (optional)<input name="monthly_fee" type="number" min="0" step="0.01"></label>
 <label>Fee currency<input name="fee_currency" pattern="[A-Z]{3}" maxlength="3" required></label></div>
 <label>Fee-waiver requirements<textarea name="fee_waiver" maxlength="4000"></textarea></label>
+<section id="inventoryReviewFields" hidden><h3>Inventory review</h3><p>Record when this inventory account was checked and when to review it next. These are date-only review records, not balance valuations. A checked account with a future review date is not permanently flagged. No email or push reminders are sent.</p><div class="form-grid"><label>Inventory last checked<input name="inventory_last_checked_date" type="date"></label><label>Next inventory review<input name="inventory_next_review_date" type="date"></label></div></section>
 <p class="bonus-caption">Unknown dates can stay blank. Marking an account closed does not change its saved financial balance. Update a manual balance separately if needed.</p>
 <button class="pill">Save account details</button></fieldset></form>
 <p id="bonusSavedOffersNote" class="bonus-caption"></p>
@@ -144,11 +145,13 @@ async function openAccount(id, offerId) {
         $('bonusEditorTitle').textContent = 'Opening & bonus details';
         $('bonusEditorAccount').textContent = `${a.name || 'Account'} · ${a.institution_name || 'Institution not specified'} · Household person: ${a.owner_label}${a.holder_label ? ' · Holder: ' + a.holder_label : ''}`;
         accountForm.reset();
-        for (const name of ['opened_date', 'bonus_answer', 'account_status', 'closed_date', 'fee_currency', 'fee_waiver'])
+        for (const name of ['opened_date', 'bonus_answer', 'account_status', 'closed_date', 'fee_currency', 'fee_waiver', 'inventory_last_checked_date', 'inventory_next_review_date'])
             field(accountForm, name).value = a[name] || '';
         field(accountForm, 'monthly_fee').value = decimal(a.monthly_fee_cents);
         field(accountForm, 'opened_date').max = localToday();
         field(accountForm, 'closed_date').max = localToday();
+        field(accountForm, 'inventory_last_checked_date').max = localToday();
+        $('inventoryReviewFields').hidden = !a.inventory_only;
         offerOptions();
         selectOffer(offerId ?? a.offers[0]?.id ?? null);
         $('bonusEditorStatus').textContent = '';
@@ -185,7 +188,7 @@ accountForm.onsubmit = e => {
     e.preventDefault();
     act(async () => {
         const b = {};
-        for (const name of ['opened_date', 'bonus_answer', 'account_status', 'closed_date', 'fee_currency', 'fee_waiver'])
+        for (const name of ['opened_date', 'bonus_answer', 'account_status', 'closed_date', 'fee_currency', 'fee_waiver', 'inventory_last_checked_date', 'inventory_next_review_date'])
             b[name] = field(accountForm, name).value || null;
         b.monthly_fee_cents = amount(field(accountForm, 'monthly_fee').value);
         await api(`/accounts/${currentAccountId}/lifecycle`, b);

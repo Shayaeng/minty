@@ -98,13 +98,83 @@ it('limits each integration independently and retains bounded logs without bodie
   expect(JSON.stringify(log)).not.toContain(CLIENT);expect(JSON.stringify(log)).not.toContain('WHOLE FOODS');
 });
 it('blocks cross-scope probes and does not reveal numeric balances through inventory-only permission',async()=>{
-  await env.DB.prepare("INSERT INTO account_lifecycle(account_id,account_status) VALUES(10,'closed')").run();
+  await env.DB.prepare('UPDATE accounts SET balance_current_cents=NULL WHERE id=10').run();
   await human('/integration-settings/'+id,{method:'PUT',body:JSON.stringify({...cfg,scopes:['inventory:read']})});
   const r=await json(machine('/api/v1/list_accounts_needing_review'));expect(r.status).toBe(200);
   expect(r.body.items[0]).toMatchObject({balance_cents:null,available_cents:null,balances_visible:0});
   expect((await machine('/api/v1/list_accounts')).status).toBe(403);
   expect((await machine('/api/v1/list_accounts_needing_review?offer_id=1')).status).toBe(422);
   expect((await machine('/api/v1/list_accounts_needing_review?from=2026-01-01')).status).toBe(422);
+});
+it('uses connected sync dates and manual valuation dates independently, with clear review reasons',async()=>{
+  const review=async()=>{const r=await json(machine('/api/v1/list_accounts_needing_review'));expect(r.status).toBe(200);return r.body.items;};
+  await env.DB.prepare("UPDATE accounts SET is_manual=0,balance_as_of='2000-01-01',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=10").run();
+  expect(await review()).toEqual([]);
+  await env.DB.prepare("UPDATE accounts SET balance_as_of=date('now'),updated_at=date('now','-91 days')||'T12:00:00Z' WHERE id=10").run();
+  let items=await review();expect(items[0].review_reasons).toEqual([{code:'valuation_stale',message:'Balance valuation is more than 90 days old.'}]);
+  expect(items[0].balance_as_of).not.toBe(new Date().toISOString().slice(0,10));
+  await env.DB.prepare("UPDATE accounts SET is_manual=1,balance_as_of='2000-01-01',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=10").run();
+  items=await review();expect(items[0].balance_as_of).toBe('2000-01-01');expect(items[0].review_reasons.map((r:any)=>r.code)).toEqual(['valuation_stale']);
+  await env.DB.prepare("UPDATE accounts SET balance_as_of=date('now'),updated_at='2000-01-01T00:00:00Z' WHERE id=10").run();
+  expect(await review()).toEqual([]);
+  await env.DB.prepare('UPDATE accounts SET balance_as_of=NULL WHERE id=10').run();
+  expect((await review())[0].review_reasons.map((r:any)=>r.code)).toEqual(['valuation_date_unknown']);
+});
+it.each([
+  {name:'fully paid',expected:10000,complete:0,payments:[4000,6000],overdue:false},
+  {name:'overpaid with an additional unknown amount',expected:10000,complete:0,payments:[12000,null],overdue:false},
+  {name:'explicitly settled unknown target',expected:null,complete:1,payments:[],overdue:false},
+  {name:'zero target',expected:0,complete:0,payments:[],overdue:false},
+  {name:'partially paid',expected:10000,complete:0,payments:[4000],overdue:true},
+  {name:'unknown amount not marked complete',expected:null,complete:0,payments:[4000],overdue:true},
+])('reviews past payouts only when unpaid: $name',async({expected,complete,payments,overdue})=>{
+  await env.DB.prepare("UPDATE accounts SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=10").run();
+  await env.DB.prepare("INSERT INTO account_bonus_offers(id,account_id,expected_cents,payment_complete,expected_payout_date) VALUES(1,10,?,?,'2000-01-01')").bind(expected,complete).run();
+  for(const amount of payments)await env.DB.prepare("INSERT INTO account_bonus_payments(offer_id,amount_cents,received_date) VALUES(1,?,'2000-01-01')").bind(amount).run();
+  const r=await json(machine('/api/v1/list_accounts_needing_review'));expect(r.status).toBe(200);
+  expect(r.body.items).toHaveLength(overdue?1:0);
+  if(overdue)expect(r.body.items[0].review_reasons.map((r:any)=>r.code)).toEqual(['bonus_payout_overdue']);
+});
+it('does not flag completed requirements or closed accounts unless closed review is explicitly requested',async()=>{
+  await env.DB.prepare("UPDATE accounts SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=10").run();
+  await env.DB.prepare('INSERT INTO account_bonus_offers(id,account_id) VALUES(1,10)').run();
+  await env.DB.prepare("INSERT INTO account_bonus_requirements(id,offer_id,description,deadline,completed_date) VALUES(1,1,'Completed late','2000-01-01','2000-01-02')").run();
+  expect((await json(machine('/api/v1/list_accounts_needing_review'))).body.items).toEqual([]);
+  await env.DB.prepare('UPDATE account_bonus_requirements SET completed_date=NULL').run();
+  expect((await json(machine('/api/v1/list_accounts_needing_review'))).body.items[0].review_reasons.map((r:any)=>r.code)).toEqual(['bonus_requirement_overdue']);
+  // Without bonus permission, bonus selection and explanations cannot reveal bonus activity.
+  await human('/integration-settings/'+id,{method:'PUT',body:JSON.stringify({...cfg,scopes:['inventory:read']})});
+  expect((await json(machine('/api/v1/list_accounts_needing_review'))).body.items).toEqual([]);
+  await human('/integration-settings/'+id,{method:'PUT',body:JSON.stringify(cfg)});
+  await env.DB.prepare("INSERT INTO account_lifecycle(account_id,account_status) VALUES(10,'closed')").run();
+  expect((await json(machine('/api/v1/list_accounts_needing_review'))).body.items).toEqual([]);
+  const closed=await json(machine('/api/v1/list_accounts_needing_review?include_closed=true'));expect(closed.status).toBe(200);
+  expect(closed.body.items[0].review_reasons.map((r:any)=>r.code)).toEqual(['bonus_requirement_overdue','account_closed']);
+  expect((await machine('/api/v1/list_accounts_needing_review?include_closed=anything')).status).toBe(422);
+  expect((await machine('/api/v1/list_accounts?include_closed=true')).status).toBe(422);
+});
+it('schedules inventory reviews explicitly without treating unknown inventory balances or update times as overdue',async()=>{
+  await env.DB.prepare("UPDATE accounts SET inventory_only=1,updated_at='2000-01-01T00:00:00Z',balance_as_of='2000-01-01' WHERE id=10").run();
+  await env.DB.prepare("UPDATE accounts SET inventory_only=1,purpose='churning' WHERE id=20").run();
+  const review=async()=>{const r=await json(machine('/api/v1/list_accounts_needing_review'));expect(r.status).toBe(200);return r.body.items;};
+  let rows=await review();expect(rows.map((a:any)=>a.id)).toEqual([10]);
+  expect(rows[0].review_reasons.map((r:any)=>r.code)).toEqual(['inventory_not_checked','inventory_review_unscheduled']);
+  expect((await machine('/api/v1/list_accounts_needing_review?account_id=20')).status).toBe(404);
+  const lifecycle=(b:unknown)=>human('/accounts/10/lifecycle',{method:'PUT',headers:{'x-minty-purpose':'churning'},body:JSON.stringify(b)});
+  const today=new Date().toISOString().slice(0,10),future=new Date(Date.now()+86400000).toISOString().slice(0,10);
+  expect((await lifecycle({inventory_last_checked_date:today,inventory_next_review_date:future})).status).toBe(200);
+  expect(await review()).toEqual([]);
+  expect((await lifecycle({inventory_next_review_date:today})).status).toBe(200);
+  rows=await review();expect(rows[0].review_reasons.map((r:any)=>r.code)).toEqual(['inventory_review_due']);
+  expect(rows[0]).toMatchObject({inventory_last_checked_date:today,inventory_next_review_date:today});
+  expect((await lifecycle({inventory_last_checked_date:future})).status).toBe(422);
+  expect((await lifecycle({inventory_next_review_date:'2027-02-30'})).status).toBe(422);
+  expect((await machine('/accounts/10/lifecycle',{method:'PUT',body:JSON.stringify({inventory_next_review_date:future})})).status).toBe(404);
+  // Unrelated lifecycle saves retain the explicit review schedule.
+  expect((await lifecycle({bonus_answer:'no'})).status).toBe(200);
+  expect((await review())[0].inventory_last_checked_date).toBe(today);
+  expect((await lifecycle({account_status:'closed'})).status).toBe(200);
+  expect(await review()).toEqual([]);
 });
 it('checks all-current-account purpose permission, moves, household budgets and bounded log retention',async()=>{
   await human('/integration-settings/'+id,{method:'PUT',body:JSON.stringify({...cfg,all_accounts:true,account_ids:[]})});
