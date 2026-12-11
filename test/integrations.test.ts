@@ -1,4 +1,4 @@
-import {beforeEach,expect,it} from 'vitest';
+import {beforeEach,expect,it,vi} from 'vitest';
 import {env} from 'cloudflare:workers';
 import {accessToken,call,getJson,loadFixture,HOST,otherKey} from './helpers';
 import {authorizationServer} from '../src/integrations/oauth';
@@ -193,6 +193,37 @@ it('checks all-current-account purpose permission, moves, household budgets and 
   const {pruneIntegrationState}=await import('../src/integrations/maintenance');await pruneIntegrationState(env as unknown as Env);
   expect(await env.DB.prepare("SELECT id FROM integration_activity WHERE timestamp<'2001'").first()).toBeNull();
 });
+it('keeps dynamic registrations permanent and diagnoses authorization failures without sensitive values',async()=>{
+  const warnings=vi.spyOn(console,'warn').mockImplementation(()=>{});
+  try{
+    const registration=await json(machine('/oauth/register',{token:null,method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client_name:'Diagnostic client',redirect_uris:['https://chatgpt.com/connector_platform_oauth_redirect'],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'})}));
+    expect(registration.status).toBe(201);
+    const key='client:'+registration.body.client_id;
+    const listed=await (env as unknown as Env).OAUTH_KV!.list({prefix:key});
+    expect(listed.keys.find(k=>k.name===key)?.expiration).toBeUndefined();
+    expect(await (env as unknown as Env).OAUTH_KV!.get(key,'json')).not.toHaveProperty('registrationExpiresAt');
+    const params=new URLSearchParams({client_id:registration.body.client_id,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',response_type:'code',scope:'mcp:read',resource:ORIGIN+'/mcp',code_challenge:'x'.repeat(43),code_challenge_method:'S256',state:'sensitive-state-marker'});
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(Date.now()+86400*2*1000);
+    const page=await human('/integrations/authorize?'+params);expect(page.status).toBe(200);
+    vi.useRealTimers();
+    const html=await page.text(),handle=html.match(/name="handle" value="([^"]+)"/)![1],cookie=page.headers.get('set-cookie')!.split(';')[0];
+    const badParams=new URLSearchParams(params);badParams.set('redirect_uri','https://untrusted.example/sensitive-secret-marker');
+    expect((await human('/integrations/authorize?'+badParams)).status).toBe(400);
+    expect(warnings).toHaveBeenLastCalledWith('minty_oauth_authorization_rejected',{stage:'parse_request',reason:'redirect_uri_invalid'});
+    badParams.set('redirect_uri',params.get('redirect_uri')!);badParams.set('response_type','sensitive-code-marker');
+    expect((await human('/integrations/authorize?'+badParams)).status).toBe(400);
+    expect(warnings).toHaveBeenLastCalledWith('minty_oauth_authorization_rejected',{stage:'parse_request',reason:'authorization_parameters_invalid'});
+    const transactions=await (env as unknown as Env).OAUTH_KV!.list({prefix:'transaction:'});
+    await Promise.all(transactions.keys.map(k=>(env as unknown as Env).OAUTH_KV!.delete(k.name)));
+    expect((await human('/integrations/authorize',{method:'POST',headers:{origin:HOST,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({handle,decision:'deny'}).toString()})).status).toBe(400);
+    expect(warnings).toHaveBeenLastCalledWith('minty_oauth_authorization_rejected',{stage:'deny_consent',reason:'consent_expired_or_used'});
+    await (env as unknown as Env).OAUTH_KV!.delete(key);
+    expect((await human('/integrations/authorize?'+params)).status).toBe(400);
+    expect(warnings).toHaveBeenLastCalledWith('minty_oauth_authorization_rejected',{stage:'parse_request',reason:'client_registration_unknown_or_expired'});
+    const logged=JSON.stringify(warnings.mock.calls);
+    for(const value of [registration.body.client_id,handle,cookie,'sensitive-state-marker','sensitive-secret-marker','sensitive-code-marker','https://'])expect(logged).not.toContain(value);
+  }finally{vi.useRealTimers();warnings.mockRestore();}
+});
 it('serves OAuth discovery, performs PKCE consent/token exchange and lists/executes authenticated MCP tools',async()=>{
   const oauth=await json(human('/integration-settings',{method:'POST',body:JSON.stringify({...cfg,name:'ChatGPT',auth_type:'oauth',service_client_id:null})}));expect(oauth.status).toBe(201);
   const registration=await json(machine('/oauth/register',{token:null,method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client_name:'Test MCP client',redirect_uris:['https://chatgpt.com/connector_platform_oauth_redirect'],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'})}));
@@ -213,6 +244,12 @@ it('serves OAuth discovery, performs PKCE consent/token exchange and lists/execu
   const tokenForm={grant_type:'authorization_code',client_id:registration.body.client_id,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',code:redirect.searchParams.get('code')!,code_verifier:verifier,resource:ORIGIN+'/mcp'};
   const tokens=await json(machine('/oauth/token',{token:null,method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(tokenForm).toString()}));
   expect(tokens.status).toBe(200);expect(tokens.body.access_token).toBeTruthy();
+  expect(tokens.body.expires_in).toBe(300);
+  const grantKeys=await (env as unknown as Env).OAUTH_KV!.list({prefix:'grant:'+oauth.body.id+':'});
+  expect(grantKeys.keys).toHaveLength(1);
+  const storedGrant=await (env as unknown as Env).OAUTH_KV!.get<{expiresAt:number}>(grantKeys.keys[0].name,'json');
+  expect(storedGrant!.expiresAt-Math.floor(Date.now()/1000)).toBeGreaterThanOrEqual(86400*7-5);
+  expect(storedGrant!.expiresAt-Math.floor(Date.now()/1000)).toBeLessThanOrEqual(86400*7);
   const rpc=(method:string,params:unknown={})=>machine('/mcp',{token:null,method:'POST',headers:{authorization:'Bearer '+tokens.body.access_token,'content-type':'application/json',accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
   const initialize=await json(rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'test',version:'1'}}));expect(initialize.status).toBe(200);expect(initialize.body.result.serverInfo.name).toBe('Minty read-only');
   const tools=await json(rpc('tools/list'));expect(tools.body.result.tools.map((t:any)=>t.name)).toContain('list_accounts');expect(tools.body.result.tools.every((t:any)=>t.annotations.readOnlyHint)).toBe(true);

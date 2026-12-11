@@ -22,7 +22,9 @@ export function authorizationServer(env:Env){
     issuer:integration, resources:[integration+'/mcp'], defaultResource:integration+'/mcp',
     authorizeEndpoint:website+'/integrations/authorize',tokenEndpoint:integration+'/oauth/token',
     clientRegistrationEndpoint:integration+'/oauth/register',scopesSupported:['mcp:read','offline_access'],
-    accessTokenTTL:300,refreshTokenTTL:86400*7,clientRegistrationTTL:86400,
+    // Explicit undefined disables registration expiry in provider 1.4.1. Omitting
+    // this property selects its 90-day default; tokens still expire independently.
+    accessTokenTTL:300,refreshTokenTTL:86400*7,clientRegistrationTTL:undefined,
     // Dynamic registration avoids remote metadata fetches/SSRF and works with ChatGPT.
     clientIdMetadataDocumentEnabled:false,
     tokenExchangeCallback:async({props,env:bindings})=>{
@@ -35,6 +37,21 @@ export function authorizationServer(env:Env){
   });
 }
 const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+// Match only fixed provider messages, never emit its descriptions (some contain
+// untrusted parameters), error objects, URLs, IDs, cookies, handles or credentials.
+function authorizationFailure(error:AuthorizationError,stage:string){
+  const reasons:Record<string,string>={
+    'Invalid client_id':'client_registration_unknown_or_expired',
+    'client_id is required':'client_id_missing',
+    'Invalid redirect URI':'redirect_uri_invalid',
+    'Missing transaction handle':'consent_handle_missing',
+    'This authorization was not started in this browser; start again':'consent_cookie_missing',
+    'This authorization belongs to a different browser session; start again':'consent_browser_mismatch',
+    'This authorization expired or was already used; start again':'consent_expired_or_used',
+  };
+  const reason=reasons[error.description||'']||(stage==='parse_request'?'authorization_parameters_invalid':'authorization_validation_failed');
+  console.warn('minty_oauth_authorization_rejected',{stage,reason});
+}
 export async function consent(request:Request,env:Env){
   const {website}=origins(env);
   if(new URL(request.url).origin!==website)return json({detail:'Not found'},404);
@@ -42,10 +59,12 @@ export async function consent(request:Request,env:Env){
   if(!human.ok)return json({detail:'Human sign-in required.'},403);
   if(!env.OAUTH_KV)throw new HttpError(503,'OAuth storage has not been configured.');
   const api=authorizationServer(env).getOAuthApi(env);
+  let stage='parse_request';
   try{
     if(request.method==='GET'){
       const auth=await api.parseAuthRequest(request);
       if(auth.scope.some(s=>!['mcp:read','offline_access'].includes(s)))throw new HttpError(400,'Only read-only MCP authorization is supported.');
+      stage='begin_consent';
       const description=await api.describeConsent(auth),transaction=await api.beginConsent(auth);
       const result=await env.DB.prepare("SELECT * FROM integrations WHERE auth_type='oauth' AND enabled=1 ORDER BY name").all<Integration>();
       const options=result.results.filter(active).map(i=>`<label><input type="radio" name="integration" value="${esc(i.id)}" required><strong>${esc(i.name)}</strong><br>Purposes: ${esc(JSON.parse(i.purposes).join(', '))}; ${i.all_accounts?'all accounts within those purposes':'account IDs '+esc(JSON.parse(i.account_ids).join(', '))}; scopes: ${esc(JSON.parse(i.scopes).join(', '))}${i.expires_at?'; expires '+esc(i.expires_at):''}</label>`).join('');
@@ -56,15 +75,18 @@ export async function consent(request:Request,env:Env){
     if(request.headers.get('origin')!==website || request.headers.get('sec-fetch-site')==='cross-site')throw new HttpError(403,'Same-origin consent required.');
     const text=await limitedText(request);
     const form=new URLSearchParams(text),handle=form.get('handle')||'';
+    stage='deny_consent';
     if(form.get('decision')!=='allow'){
       const denied=await api.denyConsent(request,handle);
       const headers=new Headers(denied.headers);headers.set('location',denied.redirectTo);headers.set('cache-control','no-store');return new Response(null,{status:302,headers});
     }
     const i=await loadIntegration(env,form.get('integration')||'');
     if(!active(i)||i.auth_type!=='oauth')throw new HttpError(403,'Integration is unavailable.');
+    stage='approve_consent';
     const approved=await api.approveConsent(request,handle);
     const scope=['mcp:read',...(approved.request.scope.includes('offline_access')?['offline_access']:[])];
+    stage='complete_authorization';
     const grant=await api.completeAuthorization({request:approved.request,userId:i.id,scope,metadata:{integrationId:i.id},props:{integrationId:i.id,version:i.version}});
     const headers=new Headers(approved.headers);headers.set('location',grant.redirectTo);headers.set('cache-control','no-store');return new Response(null,{status:302,headers});
-  }catch(e){if(e instanceof AuthorizationError)return json({detail:'Invalid or expired OAuth authorization request.'},400);throw e;}
+  }catch(e){if(e instanceof AuthorizationError){authorizationFailure(e,stage);return json({detail:'Invalid or expired OAuth authorization request.'},400);}throw e;}
 }

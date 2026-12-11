@@ -41,6 +41,42 @@ must approve a configured integration. Client names are self-reported; check the
 destination shown on the consent screen. Client metadata documents (CIMD), token
 exchange and third-party identity-provider flows are deliberately disabled.
 
+### Reconnecting after inactivity
+
+The installed OAuth provider is `@cloudflare/workers-oauth-provider` 1.4.1.
+Minty explicitly sets `clientRegistrationTTL: undefined`, its supported no-expiry
+setting. Omitting the property would apply the provider's 90-day default.
+Previously Minty used a one-day registration lifetime, which could delete an idle
+client's KV registration even when it later tried to authorize again. Registration
+is only client metadata, not a financial permission or a permanent grant. Access
+tokens still last 300 seconds; refresh tokens still last seven days. Human consent,
+account/purpose/scope restrictions, revocation and Cloudflare protection are unchanged.
+
+This setting cannot restore registrations already deleted from KV. Affected
+clients must register afresh (recreate the connection if necessary), then authorize
+again. Existing registrations written with the old KV TTL can still expire on
+their old schedule; this configuration change does not bulk rewrite them.
+
+`Invalid or expired OAuth authorization request.` is Minty's generic response to
+provider authorization-validation failures, not proof that a registration expired.
+Safe Worker warnings named `minty_oauth_authorization_rejected` report only fixed
+`stage` and `reason` values:
+
+- `client_registration_unknown_or_expired`: the provider could not resolve the
+  client ID. Deleted/expired, never registered and incorrect IDs are indistinguishable
+  from the missing record alone; fresh registration is needed for a deleted client.
+- `client_id_missing`, `redirect_uri_invalid`, or `authorization_parameters_invalid`:
+  correct the authorization request, rather than extending token lifetimes.
+- `consent_expired_or_used`: the short-lived consent transaction is unavailable
+  or unusable; restart authorization. This is separate from client registration.
+- `consent_handle_missing`, `consent_cookie_missing`, or `consent_browser_mismatch`:
+  restart in the same signed-in browser; browser binding is still enforced.
+
+Other validation failures use `authorization_validation_failed` with the fixed
+stage. Diagnostics never log provider error objects/descriptions, client IDs, tokens,
+secrets, authorization codes, state, consent handles, cookies or full request URLs.
+The token endpoint's raw diagnostic logging remains disabled.
+
 ## Cloudflare setup — manual, no administrator credentials go to an agent
 
 1. Leave your current website Access application, audience and human Allow policy
