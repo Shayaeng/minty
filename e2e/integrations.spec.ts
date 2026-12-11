@@ -7,12 +7,13 @@ test('human integration settings create narrow read permissions, preserve edits 
   const account=await(await request.post('/accounts',{data:{purpose:'personal',owner:'me',name:'Integration test '+suffix,detailed_type:'checking',inventory_only:true,currency:'USD'}})).json();
   await page.goto('/connections-setup');await page.getByRole('link',{name:'Integrations',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Integrations',exact:true})).toBeVisible();
-  await page.locator('#integrationName').fill(name);
   await expect(page.locator('[name=purpose][value=personal]')).toBeChecked();
   await expect(page.locator('[name=purpose][value=churning]')).not.toBeChecked();
   await expect(page.locator('#allIntegrationAccounts')).not.toBeChecked();
   await expect(page.locator('[name=scope]:checked')).toHaveCount(1);
   await page.locator('#integrationAccounts').selectOption(String(account.id));
+  // Settings hydration resets the editor; fill only after loaded controls exist.
+  await page.locator('#integrationName').fill(name);
   const year=new Date().getFullYear()+2;
   await page.locator('#integrationExpires').fill(`${year}-01-15T10:30`);
   await page.getByRole('button',{name:'Save integration',exact:true}).click();
