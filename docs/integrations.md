@@ -105,8 +105,27 @@ The token endpoint's raw diagnostic logging remains disabled.
    - `INTEGRATION_ACCESS_AUD=<the separate Service Auth application's AUD>`
    Keep `ACCESS_AUD` set to the **human website** application's AUD. The two audiences
    must differ. Keep the existing `ACCESS_TEAM_DOMAIN` and `ALLOWED_LOGINS`.
-7. In **Storage & databases → KV**, create an OAuth-only namespace. In the Worker's
-   **Settings → Bindings → Add binding → KV namespace**, bind it as `OAUTH_KV`.
+7. In **Storage & databases → KV**, identify your existing OAuth-only namespace.
+   Declare it in `wrangler.jsonc` as `kv_namespaces: [{ "binding": "OAUTH_KV",
+   "id": "<your-existing-namespace-id>" }]` so every deployment retains the binding.
+   Dashboard-only bindings can be removed by deployment; `keep_vars` preserves
+   variables, not KV bindings. Never omit the ID on an existing installation:
+   Wrangler may provision a different namespace, making saved registrations and
+   grants unavailable to the Worker.
+
+   **Shayaeng/minty** uses the existing `minty-oauth` namespace, ID
+   `b5ca792f5b2d4962843ac0245c201052`, now explicitly declared in this fork's config.
+   The namespace ID is an identifier, not a credential. Other household forks must
+   replace this fork-specific ID with their own existing namespace ID before
+   deploying; do not copy this block into the generic upstream configuration.
+   New installations without an OAuth namespace must provision their own separately.
+   Named Wrangler environments must repeat their own `kv_namespaces` bindings,
+   because bindings are not inherited. Local development continues using local KV;
+   do not add `remote: true` or a production `preview_id` for tests.
+
+   This configuration reuses storage; it does not recreate the namespace, migrate,
+   delete or reset OAuth records, or change token lifetimes or permissions. Existing
+   registrations and grants remain subject to their existing expiration/revocation.
    Do not place OAuth data in the financial database manually. Apply the additive
    `0029_integrations.sql` and `0030_integration_retention_indexes.sql` migrations using your normal reviewed deployment process.
 8. The existing Worker rate-limit binding also limits anonymous OAuth endpoint
