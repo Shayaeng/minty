@@ -1,7 +1,8 @@
 // Minty on Cloudflare Workers — one deployment per household (docs/serverless-plan.md, SETUP.md).
 //
-// This file is shared by every household's fork, so it holds NO per-household values. That's
-// what keeps "Sync fork" conflict-free:
+// The base settings are shared by household forks. The explicitly marked OAuth KV binding
+// below is fork-specific: other households must use their own existing namespace ID.
+// The remaining settings keep "Sync fork" conflict-free:
 //   * the D1 database is created on the first deploy and found by name afterwards (no id here);
 //   * household settings are Worker variables set in the Cloudflare dashboard (or as secrets),
 //     which keep_vars preserves across deploys. Anything unset falls back to the default shown:
@@ -35,6 +36,15 @@
 
   // Keep variables set in the dashboard when deploying (there are none in this file to clash).
   "keep_vars": true,
+
+  // Fork-specific existing namespace: Shayaeng/minty -> minty-oauth.
+  // Declare this binding on every deploy; keep_vars does not preserve dashboard KV bindings.
+  // Other forks: replace this ID with your own existing namespace ID before deploying.
+  // Keep an explicit ID: omitting it permits Wrangler to provision a different namespace.
+  // Local development stays local (no remote: true or production preview_id).
+  "kv_namespaces": [
+    { "binding": "OAUTH_KV", "id": "b5ca792f5b2d4962843ac0245c201052" }
+  ],
 
   // No per-version Preview URLs (<version>-minty.<subdomain>.workers.dev). They would serve
   // untested branch code with the household's production secrets and database. Every deploy
